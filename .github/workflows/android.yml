@@ -1,0 +1,41 @@
+name: Build Android app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Find the project
+        run: |
+          if [ -f all-packs-source.zip ]; then unzip -q all-packs-source.zip -d "$RUNNER_TEMP"; echo "APP=$RUNNER_TEMP/all-packs" >> "$GITHUB_ENV"
+          elif [ -f package.json ]; then echo "APP=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          else echo "::error::Upload all-packs-source.zip to this repository first"; exit 1; fi
+      - name: Build
+        run: |
+          cd "$APP"
+          npm ci
+          npm test
+          npm run build
+          npx cap sync android
+          cd android
+          bash ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/all-packs.apk"
+      - name: Put it on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" "$RUNNER_TEMP/all-packs.apk" --latest --target "$GITHUB_SHA" \
+            --title "All Packs for Android, build ${{ github.run_number }}" --notes "Open this page on your Android device and tap all-packs.apk."
